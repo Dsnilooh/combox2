@@ -1,27 +1,34 @@
+
 <?php
 session_start();
 
-if (!isset($_SESSION['user_id']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
+// VERIFICAR SESIÓN Y MÉTODO
+if (
+    !isset($_SESSION['user_id']) ||
+    $_SERVER['REQUEST_METHOD'] !== 'POST'
+) {
     header('Location: login.html');
     exit;
 }
 
+// DATOS DEL FORMULARIO
 $nombre = trim($_POST['fname'] ?? '');
 $apellido = trim($_POST['lname'] ?? '');
 $telefono = trim($_POST['mphone'] ?? '');
 $email = trim($_POST['email'] ?? '');
-$direccion = trim($_POST['address'] ?? '');
 
 if (
-    $nombre === '' || $apellido === '' || $telefono === '' ||
-    $email === '' || $direccion === '' ||
+    $nombre === '' ||
+    $apellido === '' ||
+    $telefono === '' ||
+    $email === '' ||
     !filter_var($email, FILTER_VALIDATE_EMAIL)
 ) {
     exit('Verifica los campos obligatorios y el correo electrónico.');
 }
 
+// CONEXIÓN
 require __DIR__ . '/config/supabase.php';
-require __DIR__ . '/config/user_photo.php';
 
 if (!$supa_conn) {
     exit('No se pudo conectar con la base de datos.');
@@ -29,6 +36,7 @@ if (!$supa_conn) {
 
 $id = $_SESSION['user_id'];
 
+// CONSULTAR FOTO ACTUAL
 $result = pg_query_params(
     $supa_conn,
     'SELECT photo_url FROM public.users WHERE id = $1',
@@ -42,6 +50,10 @@ if (!$current) {
     exit('No se encontró el usuario.');
 }
 
+$oldPhoto = $current['photo_url'] ?? '';
+$photoUrl = $oldPhoto ?: null;
+
+// VALIDAR CORREO Y TELÉFONO DUPLICADOS
 $duplicate = pg_query_params(
     $supa_conn,
     'SELECT id FROM public.users
@@ -51,70 +63,180 @@ $duplicate = pg_query_params(
     [$email, $telefono, $id]
 );
 
-if (!$duplicate || pg_fetch_assoc($duplicate)) {
+if (!$duplicate) {
+    pg_close($supa_conn);
+    exit('Error al verificar los datos.');
+}
+
+if (pg_num_rows($duplicate) > 0) {
     pg_close($supa_conn);
     exit('El correo o teléfono ya pertenece a otro usuario.');
 }
 
-$oldPhoto = $current['photo_url'] ?? '';
-$newPhoto = null;
-$photoUrl = $oldPhoto ?: null;
+// CARPETA COMPARTIDA, FUERA DE LOS PROYECTOS
+$uploadDir = dirname(__DIR__) . '/shared_uploads/users/';
+$publicPath = '/shared_uploads/users/';
+
+// RUTA ANTIGUA DE COMBOX2
+$legacyPublicPath = '/combox2/uploads/users/';
+
+$newFile = null;
+$newPhotoCreated = false;
+
+// MIGRAR RUTA ANTIGUA SI LA FOTO YA FUE COPIADA
+if (
+    $oldPhoto &&
+    strpos($oldPhoto, $legacyPublicPath) === 0
+) {
+    $oldFilename = basename($oldPhoto);
+    $sharedExistingFile = $uploadDir . $oldFilename;
+
+    if (is_file($sharedExistingFile)) {
+        $photoUrl = $publicPath . $oldFilename;
+    }
+}
 
 try {
+
+    // SUBIR FOTO NUEVA SI SE SELECCIONÓ
     if (
         isset($_FILES['photo']) &&
         $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE
     ) {
-        $newPhoto = save_user_photo($_FILES['photo']);
-        $photoUrl = $newPhoto;
+
+        if ($_FILES['photo']['error'] !== UPLOAD_ERR_OK) {
+            throw new RuntimeException(
+                'Error al cargar la fotografía. Verifica que no supere el límite permitido.'
+            );
+        }
+
+        // LÍMITE DE 2 MB
+        $maxSize = 2 * 1024 * 1024;
+
+        if ($_FILES['photo']['size'] > $maxSize) {
+            throw new RuntimeException(
+                'La fotografía no puede superar los 2 MB.'
+            );
+        }
+
+        // VALIDAR TIPO REAL DE IMAGEN
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($_FILES['photo']['tmp_name']);
+
+        $allowed = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/gif'  => 'gif',
+            'image/webp' => 'webp'
+        ];
+
+        if (!isset($allowed[$mime])) {
+            throw new RuntimeException(
+                'Formato no permitido. Usa JPG, JPEG, PNG, GIF o WEBP.'
+            );
+        }
+
+        // CREAR CARPETA COMPARTIDA SI NO EXISTE
+        if (!is_dir($uploadDir)) {
+            if (!mkdir($uploadDir, 0755, true)) {
+                throw new RuntimeException(
+                    'No se pudo crear la carpeta compartida de fotografías.'
+                );
+            }
+        }
+
+        // NOMBRE ÚNICO
+        $filename = 'user_' . $id . '_' .
+            bin2hex(random_bytes(8)) . '.' . $allowed[$mime];
+
+        $newFile = $uploadDir . $filename;
+
+        // GUARDAR FOTO EN shared_uploads/users
+        if (!move_uploaded_file(
+            $_FILES['photo']['tmp_name'],
+            $newFile
+        )) {
+            throw new RuntimeException(
+                'No se pudo guardar la fotografía.'
+            );
+        }
+
+        $newPhotoCreated = true;
+
+        // RUTA INDEPENDIENTE DE COMBOOX Y COMBOX2
+        $photoUrl = $publicPath . $filename;
     }
 
-    $sql = 'UPDATE public.users
-            SET firstname = $1,
-                lastname = $2,
-                mobile_phone = $3,
-                email = $4,
-                address = $5,
-                photo_url = $6,
-                update_at = NOW()
-            WHERE id = $7';
+    // ACTUALIZAR PERFIL EN SUPABASE
+    $sql = '
+        UPDATE public.users
+        SET firstname = $1,
+            lastname = $2,
+            mobile_phone = $3,
+            email = $4,
+            photo_url = $5,
+            update_at = NOW()
+        WHERE id = $6
+    ';
 
-    $updated = pg_query_params($supa_conn, $sql, [
-        $nombre,
-        $apellido,
-        $telefono,
-        $email,
-        $direccion,
-        $photoUrl,
-        $id
-    ]);
+    $updated = pg_query_params(
+        $supa_conn,
+        $sql,
+        [
+            $nombre,
+            $apellido,
+            $telefono,
+            $email,
+            $photoUrl,
+            $id
+        ]
+    );
 
     if (!$updated) {
-        throw new RuntimeException('No se pudieron guardar los cambios.');
+        throw new RuntimeException(
+            'Error actualizando usuario: ' .
+            pg_last_error($supa_conn)
+        );
     }
 
-    pg_close($supa_conn);
-
+    // ACTUALIZAR SESIÓN
     $_SESSION['user_name'] = $nombre . ' ' . $apellido;
     $_SESSION['photo_url'] = $photoUrl ?? '';
 
-    // Eliminar la foto anterior únicamente si estaba en nuestra carpeta local.
-    if ($newPhoto && $oldPhoto &&
-        strpos($oldPhoto, 'uploads/users/') === 0 &&
-        is_file(__DIR__ . '/' . $oldPhoto)) {
-        unlink(__DIR__ . '/' . $oldPhoto);
+    pg_close($supa_conn);
+
+    // ELIMINAR FOTO ANTERIOR SOLO SI ESTABA EN LA CARPETA COMPARTIDA
+    if (
+        $newPhotoCreated &&
+        $oldPhoto &&
+        strpos($oldPhoto, $publicPath) === 0
+    ) {
+        $oldFilename = basename($oldPhoto);
+        $oldFile = $uploadDir . $oldFilename;
+
+        if (is_file($oldFile) && $oldFile !== $newFile) {
+            unlink($oldFile);
+        }
     }
 
-    header('Location: edit_user.php?actualizado=ok');
+    // VOLVER A EDITAR PERFIL
+    header('Location: edit_users.php?actualizado=ok');
     exit;
 
 } catch (Throwable $e) {
-    if ($newPhoto && is_file(__DIR__ . '/' . $newPhoto)) {
-        unlink(__DIR__ . '/' . $newPhoto);
+
+    // ELIMINAR FOTO NUEVA SI FALLÓ LA ACTUALIZACIÓN
+    if ($newPhotoCreated && $newFile && is_file($newFile)) {
+        unlink($newFile);
     }
 
     error_log('Error actualizando usuario: ' . $e->getMessage());
-    pg_close($supa_conn);
+
+    if (isset($supa_conn) && $supa_conn) {
+        pg_close($supa_conn);
+    }
+
     http_response_code(400);
-    exit($e->getMessage());
+    exit('Ocurrió un error al actualizar el perfil. Revisa el registro de errores de PHP.');
 }
+?>

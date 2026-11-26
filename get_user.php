@@ -1,3 +1,4 @@
+
 <?php
 session_start();
 
@@ -18,13 +19,20 @@ if (!$supa_conn) {
     exit;
 }
 
-$sql = 'SELECT id, firstname, lastname, photo_url
+// Consultar también el rol del usuario.
+$sql = 'SELECT id, firstname, lastname, photo_url, role
         FROM public.users
-        WHERE id = $1 LIMIT 1';
+        WHERE id = $1
+        LIMIT 1';
 
-$result = pg_query_params($supa_conn, $sql, [$_SESSION['user_id']]);
+$result = pg_query_params(
+    $supa_conn,
+    $sql,
+    [$_SESSION['user_id']]
+);
 
 if (!$result || !($user = pg_fetch_assoc($result))) {
+    error_log(pg_last_error($supa_conn));
     pg_close($supa_conn);
     http_response_code(404);
     echo json_encode(['error' => 'User not found']);
@@ -33,7 +41,7 @@ if (!$result || !($user = pg_fetch_assoc($result))) {
 
 $photoUrl = trim($user['photo_url'] ?? '');
 
-// Convertir automáticamente las rutas antiguas de COMBOX.
+// Compatibilidad con rutas antiguas de fotografías.
 if (preg_match('~^photos/([^/]+)$~', $photoUrl, $match)) {
     $newPath = 'uploads/users/' . basename($match[1]);
 
@@ -50,11 +58,16 @@ if (preg_match('~^photos/([^/]+)$~', $photoUrl, $match)) {
 
 pg_close($supa_conn);
 
-$_SESSION['user_name'] = trim($user['firstname'] . ' ' . $user['lastname']);
+$_SESSION['user_name'] = trim(
+    $user['firstname'] . ' ' . $user['lastname']
+);
+
 $_SESSION['photo_url'] = $photoUrl;
+$_SESSION['user_role'] = $user['role'] ?? 'user';
 
 echo json_encode([
     'id' => $user['id'],
     'name' => $_SESSION['user_name'],
-    'photo_url' => $photoUrl
+    'photo_url' => $photoUrl,
+    'role' => $_SESSION['user_role']
 ]);
