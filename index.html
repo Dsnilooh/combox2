@@ -20,6 +20,37 @@
     <!-- Custom styles for this template-->
     <link href="css/sb-admin-2.min.css" rel="stylesheet">
 
+    <!-- Estilos del botón destacado "Usuarios" (topbar) -->
+    <style>
+        .btn-usuarios-top {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 18px;
+            border-radius: 50px;
+            background: linear-gradient(135deg, #4e73df 0%, #8e44ad 100%);
+            color: #fff !important;
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-decoration: none !important;
+            box-shadow: 0 4px 12px rgba(78, 115, 223, 0.45);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .btn-usuarios-top:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(142, 68, 173, 0.55);
+            color: #fff !important;
+        }
+        .btn-usuarios-top i {
+            font-size: 0.9rem;
+        }
+        /* En pantallas pequeñas solo se ve el icono */
+        @media (max-width: 575.98px) {
+            .btn-usuarios-top span { display: none; }
+            .btn-usuarios-top { padding: 8px 12px; }
+        }
+    </style>
+
 </head>
 
 <body id="page-top">
@@ -207,6 +238,14 @@
                             </div>
                         </li>
 
+                        <!-- Nav Item - Botón Usuarios (destacado) -->
+                        <li class="nav-item d-flex align-items-center mx-2">
+                            <a href="http://localhost/combox2/list_usres.php" class="btn-usuarios-top">
+                                <i class="fas fa-users"></i>
+                                <span>Usuarios</span>
+                            </a>
+                        </li>
+
                         <!-- Nav Item - Alerts -->
                         <li class="nav-item dropdown no-arrow mx-1">
                             <a class="nav-link dropdown-toggle" href="#" id="alertsDropdown" role="button"
@@ -336,7 +375,7 @@
                             <!-- Dropdown - User Information -->
                             <div class="dropdown-menu dropdown-menu-right shadow animated--grow-in"
                                 aria-labelledby="userDropdown">
-                                                             <a class="dropdown-item" href="edit_users.php">
+                                <a class="dropdown-item" href="edit_users.php">
                                     <i class="fas fa-user fa-sm fa-fw mr-2 text-gray-400"></i>
                                     Profile
                                 </a>

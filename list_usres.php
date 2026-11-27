@@ -2,14 +2,10 @@
 <?php
 session_start();
 
+// Permitir el acceso a cualquier usuario que haya iniciado sesión
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.html');
     exit;
-}
-
-if (($_SESSION['user_role'] ?? 'user') !== 'admin') {
-    http_response_code(403);
-    exit('Acceso denegado. No tienes permisos de administrador.');
 }
 
 require __DIR__ . '/config/supabase.php';
@@ -38,9 +34,7 @@ function e($value) {
 }
 
 /**
- * Construye la URL correcta de la fotografía.
- * Las imágenes compartidas están en:
- * C:\xampp\htdocs\shared_uploads\users\
+ * Construye la URL de la fotografía del usuario.
  */
 function photoPath($photo) {
     $photo = trim((string)$photo);
@@ -49,21 +43,26 @@ function photoPath($photo) {
         return 'img/undraw_profile.svg';
     }
 
-    // Fotografías guardadas en la carpeta compartida
+    // Fotografías de la carpeta compartida
     if (strpos($photo, '/shared_uploads/users/') === 0) {
         return 'http://localhost' . $photo;
     }
 
     // Compatibilidad con rutas antiguas de COMBOX2
     if (strpos($photo, '/combox2/uploads/users/') === 0) {
-        $filename = basename($photo);
-        return 'http://localhost/shared_uploads/users/' . rawurlencode($filename);
+        return 'http://localhost/shared_uploads/users/' .
+               rawurlencode(basename($photo));
     }
 
     // Compatibilidad con rutas antiguas relativas
     if (strpos($photo, 'uploads/users/') === 0) {
-        $filename = basename($photo);
-        return 'http://localhost/shared_uploads/users/' . rawurlencode($filename);
+        return 'http://localhost/shared_uploads/users/' .
+               rawurlencode(basename($photo));
+    }
+
+    // Si la foto ya tiene una URL completa
+    if (filter_var($photo, FILTER_VALIDATE_URL)) {
+        return $photo;
     }
 
     return 'img/undraw_profile.svg';
@@ -74,21 +73,28 @@ function photoPath($photo) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+
     <title>Usuarios - COMBOX2</title>
+
     <link href="vendor/fontawesome-free/css/all.min.css" rel="stylesheet">
     <link href="css/sb-admin-2.min.css" rel="stylesheet">
 </head>
+
 <body class="bg-light">
 
 <div class="container mt-5">
 
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h3 text-gray-800">Usuarios registrados</h1>
-        <a href="index.html" class="btn btn-secondary">Volver al inicio</a>
+
+        <a href="index.html" class="btn btn-secondary">
+            Volver al inicio
+        </a>
     </div>
 
     <div class="card shadow mb-4">
         <div class="card-body">
+
             <div class="table-responsive">
 
                 <table class="table table-bordered table-hover">
@@ -109,13 +115,11 @@ function photoPath($photo) {
 
                         <tr>
                             <td class="text-center">
-
                                 <img
                                     src="<?= e(photoPath($user['photo_url'] ?? null)) ?>"
                                     alt="Foto de usuario"
                                     onerror="this.onerror=null;this.src='img/undraw_profile.svg';"
                                     style="width:55px;height:55px;object-fit:cover;border-radius:50%;">
-
                             </td>
 
                             <td>
@@ -131,7 +135,10 @@ function photoPath($photo) {
                             </td>
 
                             <td>
-                                <?php if ((string)$user['id'] === (string)$_SESSION['user_id']): ?>
+                                <?php if (
+                                    (string)$user['id'] ===
+                                    (string)$_SESSION['user_id']
+                                ): ?>
 
                                     <a class="btn btn-primary btn-sm"
                                        href="edit_user.php">
