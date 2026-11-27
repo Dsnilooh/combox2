@@ -141,7 +141,7 @@ function photoPath($photo) {
                                 ): ?>
 
                                     <a class="btn btn-primary btn-sm"
-                                       href="edit_user.php">
+                                       href="edit_users.php">
                                         Editar mi perfil
                                     </a>
 
